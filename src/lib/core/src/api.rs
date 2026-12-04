@@ -15,6 +15,7 @@ use wasm_bindgen_futures::future_to_promise;
 
 use crate::{
     bundle::{self, BundleErrorKind, LoadedBundle},
+    customize::{self, Answer, Problem},
     deploy::{self, Existing, Options, Runtime},
     events::{DeployResult, Emitter, to_js},
     host::{DeployerHost, Host},
@@ -52,6 +53,97 @@ impl Bundle {
             .collect();
         to_js(&summaries).map_err(JsValue::from)
     }
+
+    /// What the bundle asks of whoever deploys it to `environment`, in the
+    /// order its `icp_customize.yaml` lists it: one `CustomizeQuestion` per
+    /// option that reaches a canister of that environment. Empty for a bundle
+    /// that asks nothing.
+    #[wasm_bindgen(unchecked_return_type = "CustomizeQuestion[]")]
+    pub fn questions(&self, environment: &str) -> Result<JsValue, JsValue> {
+        let questions = customize::questions(
+            self.inner.customize.as_ref(),
+            &self.inner.project,
+            environment,
+        )
+        .map_err(invalid)?;
+        to_js(&questions).map_err(JsValue::from)
+    }
+
+    /// Why `answers` — one per question, in the questions' order, `null` for
+    /// one left empty — cannot be deployed with. Empty when they can: this is
+    /// the same reading a deployment gives them, without the deployment.
+    #[wasm_bindgen(js_name = checkAnswers, unchecked_return_type = "CustomizeProblem[]")]
+    pub fn check_answers(
+        &self,
+        environment: &str,
+        #[wasm_bindgen(unchecked_param_type = "(string | null)[]")] answers: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let answers = answers_from(answers)?;
+        let problems = customize::resolve(
+            self.inner.customize.as_ref(),
+            &self.inner.project,
+            environment,
+            &answers,
+        )
+        .err()
+        .unwrap_or_default();
+        to_js(&problems).map_err(JsValue::from)
+    }
+}
+
+#[wasm_bindgen(typescript_custom_section)]
+const CUSTOMIZE: &'static str = r#"
+/** How a form asks for a customization, which is also how the answer is typed. */
+export type CustomizeInput =
+  | { kind: 'text' }
+  | { kind: 'number' }
+  | { kind: 'bool' }
+  | { kind: 'principal' }
+  | { kind: 'choice'; options: string[] }
+  | { kind: 'candid' }
+
+/** One thing a bundle's `icp_customize.yaml` asks of whoever deploys it. */
+export interface CustomizeQuestion {
+  /** The canisters the answer goes to, as the file wrote them. */
+  canisters: string
+  /** What the file says to ask for. */
+  description: string
+  /** The Candid type the answer is a value of. */
+  candidType: string
+  input: CustomizeInput
+  /** Whether the question may be left unanswered. */
+  optional: boolean
+}
+
+/** Why a set of answers cannot be deployed with. */
+export interface CustomizeProblem {
+  /** The position of the question whose answer is at fault, when it is one answer's fault. */
+  question?: number
+  message: string
+}
+"#;
+
+/// The answers as the library passes them: an array of strings and `null`s.
+fn answers_from(answers: JsValue) -> Result<Vec<Answer>, JsValue> {
+    serde_wasm_bindgen::from_value(answers).map_err(|e| {
+        invalid(format!(
+            "the answers are not a list of strings, with null for one left empty: {e}"
+        ))
+    })
+}
+
+/// Several problems as one message, for a result that has room for one.
+fn describe(problems: &[Problem], questions: &[customize::Question]) -> String {
+    problems
+        .iter()
+        .map(
+            |problem| match problem.question.and_then(|index| questions.get(index)) {
+                Some(question) => format!("{}: {}", question.description, problem.message),
+                None => problem.message.clone(),
+            },
+        )
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One canister's contribution to a bundle, for showing what is about to be
@@ -129,7 +221,9 @@ struct ExistingCanister {
 /// created; `cycles` is what each is funded with, as a decimal string.
 /// `existing` maps manifest names to canisters that already exist, which are
 /// not created: an upgrade seeds it from the application's record, an install
-/// passes an empty object.
+/// passes an empty object. `answers` is what was answered to the bundle's
+/// questions — one entry per question, in their order, `null` for one left
+/// empty — or `undefined` to deploy with the manifest's values as written.
 ///
 /// Resolves rather than rejecting when a deployment fails part-way: the result
 /// carries what was deployed, what was created but left unfinished, and why it
@@ -143,6 +237,7 @@ pub fn deploy_bundle(
     subnet: Option<String>,
     cycles: String,
     #[wasm_bindgen(unchecked_param_type = "Record<string, ExistingCanister>")] existing: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "(string | null)[] | undefined")] answers: JsValue,
     on_event: Function,
 ) -> Result<Promise, JsValue> {
     let caller = Principal::from_text(&caller)
@@ -180,6 +275,10 @@ pub fn deploy_bundle(
             ))
         })
         .collect::<Result<BTreeMap<_, _>, JsValue>>()?;
+    let answers = match answers.is_undefined() || answers.is_null() {
+        true => None,
+        false => Some(answers_from(answers)?),
+    };
     let bundle = Rc::clone(&bundle.inner);
 
     // A borrow cannot outlive an exported function, so the deployment is handed
@@ -199,6 +298,29 @@ pub fn deploy_bundle(
             Err(message) => return to_js(&DeployResult::failed(message)).map_err(JsValue::from),
         };
 
+        // Read before anything is created: an answer that is not a value of
+        // the type its question asks for stops the run here, with nothing on
+        // the network to clean up.
+        let customizations = match &answers {
+            None => Default::default(),
+            Some(answers) => {
+                let (manifest, project) = (bundle.customize.as_ref(), &bundle.project);
+                match customize::resolve(manifest, project, &environment, answers) {
+                    Ok(customizations) => customizations,
+                    Err(problems) => {
+                        let questions = customize::questions(manifest, project, &environment)
+                            .unwrap_or_default();
+                        let message = format!(
+                            "The bundle's customizations could not be applied, so nothing was \
+                             deployed.\n{}",
+                            describe(&problems, &questions)
+                        );
+                        return to_js(&DeployResult::failed(message)).map_err(JsValue::from);
+                    }
+                }
+            }
+        };
+
         // The crate's own syncer, with the browser behind each of its seams: no
         // scripts, wasms out of the bundle, plugins through jco.
         let files = bundle.files.clone();
@@ -216,6 +338,7 @@ pub fn deploy_bundle(
             subnet,
             cycles,
             existing,
+            customizations,
             network,
         };
 

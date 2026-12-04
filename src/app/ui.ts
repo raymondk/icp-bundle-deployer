@@ -21,10 +21,12 @@ import {
   formatCycles,
   supportsJspi,
   type Bundle,
+  type CustomizeQuestion,
   type DeployEvent,
   type DeployResult,
 } from '../lib'
 import { restoreSession, signInWithInternetIdentity, signOut, useTemporaryIdentity, type Session } from './auth'
+import { questionsHtml, readAnswers, showProblems } from './customize'
 import { createAgent, describeNetwork, type Network } from './network'
 import { planUpgrade, readStatuses, type UpgradePlan } from './plan'
 import { deployRecorded, proposeApplicationName, upgradeRecorded } from './recording'
@@ -37,6 +39,12 @@ interface State {
   balance?: bigint
   bundle?: Bundle
   bundleError?: string
+  /**
+   * What the loaded bundle asks of whoever deploys it. Read once there is both
+   * a bundle and an agent, since which questions apply depends on the
+   * environment the agent deploys to.
+   */
+  questions: CustomizeQuestion[]
   /** The signed-in principal's applications; `undefined` while they load. */
   applications?: Application[]
   applicationsError?: string
@@ -94,6 +102,13 @@ const SKELETON = `
       <span class="hint">Pins every canister to one subnet. A cloud engine is a single
         subnet; its id is on the engine console's Applications page.</span>
     </label>
+    <fieldset class="customize" id="customize" hidden>
+      <legend>Customize</legend>
+      <p class="hint">This bundle asks for the following before it is deployed. Each answer
+        is set on the canisters it names, as an init argument or an environment variable.</p>
+      <div id="customize-fields"></div>
+      <p class="error" id="customize-error" hidden></p>
+    </fieldset>
     <button id="deploy" class="primary" disabled>Deploy</button>
     <ol class="log" id="log"></ol>
     <div id="result"></div>
@@ -120,7 +135,7 @@ const CHECK_ICON =
 export function mountApp(root: HTMLElement, network: Network): void {
   root.innerHTML = SKELETON
 
-  const state: State = { network, busy: false }
+  const state: State = { network, busy: false, questions: [] }
   /** The pending reset of the copy button's notice, so a second click extends it. */
   let copyNotice: number | undefined
 
@@ -139,6 +154,9 @@ export function mountApp(root: HTMLElement, network: Network): void {
   const upgradeBanner = select<HTMLElement>(root, '#upgrade-banner')
   const upgradeName = select<HTMLElement>(root, '#upgrade-name')
   const log = select<HTMLOListElement>(root, '#log')
+  const customize = select<HTMLElement>(root, '#customize')
+  const customizeFields = select<HTMLElement>(root, '#customize-fields')
+  const customizeError = select<HTMLElement>(root, '#customize-error')
 
   function renderIdentity(): void {
     const { network, session, balance } = state
@@ -204,6 +222,7 @@ export function mountApp(root: HTMLElement, network: Network): void {
         state.applicationsError = undefined
         renderIdentity()
         renderApplications()
+        renderCustomize()
         renderDeployButton()
       })
     })
@@ -217,6 +236,7 @@ export function mountApp(root: HTMLElement, network: Network): void {
     state.applicationsError = undefined
     renderIdentity()
     renderApplications()
+    renderCustomize()
     renderDeployButton()
 
     // Both informational — a failure here must not block deploying.
@@ -340,6 +360,7 @@ export function mountApp(root: HTMLElement, network: Network): void {
     renderUpgradeMode()
     renderBundle()
     renderResult()
+    renderCustomize()
     renderDeployPanel()
     renderDeployButton()
     dropzone.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -505,6 +526,29 @@ export function mountApp(root: HTMLElement, network: Network): void {
     if (appeared && !state.upgrading) nameInput.focus()
   }
 
+  /**
+   * The bundle's questions as a form. Built again only when the bundle or the
+   * agent changes — the two things the questions depend on — so what has been
+   * typed into it survives every other render.
+   */
+  function renderCustomize(): void {
+    const { bundle, agent } = state
+    let questions: CustomizeQuestion[] = []
+    let error: string | undefined
+    if (bundle && agent) {
+      try {
+        questions = createDeployer({ agent }).questions(bundle)
+      } catch (failure) {
+        error = failure instanceof Error ? failure.message : String(failure)
+      }
+    }
+    state.questions = questions
+    customizeFields.innerHTML = questionsHtml(questions)
+    customizeError.textContent = error ?? ''
+    customizeError.hidden = error === undefined
+    customize.hidden = questions.length === 0 && error === undefined
+  }
+
   function renderDeployButton(): void {
     const name = nameInput.value
     const validName = isValidApplicationName(name)
@@ -601,6 +645,7 @@ export function mountApp(root: HTMLElement, network: Network): void {
     state.plan = undefined
     state.planError = undefined
     renderBundle()
+    renderCustomize()
     renderDeployPanel()
     renderDeployButton()
     if (state.bundle && state.upgrading) void planFor(state.bundle, state.upgrading)
@@ -696,9 +741,22 @@ export function mountApp(root: HTMLElement, network: Network): void {
       }
     }
 
+    // The answers are read as what each question asked for before anything
+    // else happens: a field that needs another look is marked where it is, and
+    // neither the name nor a canister has been claimed for a deployment that
+    // was never going to start.
+    const deployer = createDeployer({ agent })
+    let answers: (string | null)[] | undefined
+    if (state.questions.length > 0) {
+      answers = readAnswers(customizeFields, state.questions)
+      const general = showProblems(customizeFields, deployer.checkAnswers(bundle, answers))
+      customizeError.textContent = general.join('\n')
+      customizeError.hidden = general.length === 0
+      if (customizeFields.querySelector('.invalid') || general.length > 0) return
+    }
+
     void withBusy(async () => {
       log.replaceChildren()
-      const deployer = createDeployer({ agent })
 
       // The name is reserved before anything is deployed, so a clash is the
       // first and only thing that happens; the hint says the existing
@@ -716,6 +774,7 @@ export function mountApp(root: HTMLElement, network: Network): void {
             deploy: (record) =>
               deployer.deploy(bundle, {
                 existing: plan.existing,
+                answers,
                 onEvent: (event) => {
                   record(event)
                   onDeployEvent(event)
@@ -730,6 +789,7 @@ export function mountApp(root: HTMLElement, network: Network): void {
             deploy: (record) =>
               deployer.deploy(bundle, {
                 subnet,
+                answers,
                 onEvent: (event) => {
                   record(event)
                   onDeployEvent(event)

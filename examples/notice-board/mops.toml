@@ -1,0 +1,14 @@
+# The example's own Motoko project, so it builds and bundles from this directory
+# alone. The toolchain matches the one the deployer's registry canister uses.
+
+[toolchain]
+moc = "1.12.0"
+
+[dependencies]
+core = "2.6.2"
+
+[moc]
+args = ["--default-persistent-actors", "-W", "M0236,M0237,M0223"]
+
+[canisters.board]
+main = "src/main.mo"

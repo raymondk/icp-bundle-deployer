@@ -80,6 +80,12 @@ pub struct Options {
     /// application. A name in here is not created, and is installed in the
     /// mode its live status calls for.
     pub existing: BTreeMap<String, Existing>,
+    /// The answers to what the bundle's `icp_customize.yaml` asks, as
+    /// [`crate::customize::resolve`] read them: init args with the answered
+    /// fields substituted in, and environment variables laid over the
+    /// manifest's. Empty deploys the manifest's values as written, which is
+    /// what `icp deploy` does without `--customize`.
+    pub customizations: Customizations,
     /// Where the network is reached, as the host knows it. Asked for up front:
     /// a sync plugin is told this, and a host that cannot say should fail the
     /// run before it has created anything.
@@ -210,10 +216,10 @@ pub async fn deploy(
         // canister and applies to an upgrade only; skipped for now.
         yes: true,
         args: None,
-        // What a bundle's `icp_customize.yaml` asks of whoever deploys it. Not
-        // read yet: a bundle deploys with its manifest's values as written,
-        // which is what `icp deploy` does without `--customize`.
-        customizations: Customizations::default(),
+        // Applied by the operation: an answered init arg stands in wherever
+        // the manifest's `init_args` would be used, and an answered variable
+        // travels with the canister's settings.
+        customizations: options.customizations,
     };
 
     // The operation asks for its means of calling canisters at the first

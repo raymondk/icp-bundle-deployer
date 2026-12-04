@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://github.com/dfinity/icp-cli/raw/refs/tags/v1.0.0/docs/schemas/icp-yaml-schema.json
+
+# A notice board whose title, capacity and announcement are asked of whoever
+# deploys it. What is asked is in icp_customize.yaml beside this file; this
+# manifest only declares the values a deployment starts from.
+
+canisters:
+  - name: board
+    recipe:
+      type: "@dfinity/motoko@v5.1.0"
+
+    # The init argument, with a placeholder in each field a customization
+    # fills in. An answer is substituted into the field its option names, so
+    # the field has to be here to be replaced; a number carries its type
+    # because an untyped one is encoded as `int`.
+    init_args: '(record { title = "Notice board"; capacity = 3 : nat32 })'
+
+    settings:
+      environment_variables:
+        # Declared here for an uncustomized `icp deploy`. A customization needs
+        # no placeholder for a variable: its answer is laid over these.
+        ANNOUNCEMENT: ""
+
+    sync:
+      steps:
+        # Runs after the canister is installed, as the identity that deployed
+        # it. The script asks the board what it was customized with and seeds
+        # it accordingly, which is how a customization reaches a sync step:
+        # through the canister, not through the step's own configuration.
+        - type: plugin
+          url: https://github.com/dfinity/icp-cli-quickjs-plugin/releases/download/0.1.0/icp_js_plugin.wasm
+          sha256: 67164eb4fc7b0f8811170cd9aa248040b800960d34096e30eb6fc67a0ff5b41f
+          files:
+            script: sync/seed.js
+            notes: sync/notes.json
