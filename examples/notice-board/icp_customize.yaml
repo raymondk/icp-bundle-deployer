@@ -1,27 +1,33 @@
 # What whoever deploys this project is asked for. `icp deploy --customize` asks
-# on the terminal; the bundle deployer renders the same options as a form.
+# on the terminal; the bundle deployer renders the same variables as a form.
 #
-# Each option names the canister it applies to, what to ask, and where the
-# answer goes: `field_path` and `candid_type` for a field of the canister's
-# init args, or `env` for one of its environment variables.
+# Each variable has a name, what to ask, the Candid type the answer is a value
+# of (`text` when left out), and its targets: every place the one answer is
+# written. A target names a canister and either a `field_path` into its init
+# args or an `env`, one of its environment variables.
 
-options:
+variables:
   # An init arg field, asked for as text. `.title` is shorthand for `0.title`:
   # the `title` field of the first init argument.
-  - canister: board
+  - name: title
     description: "What the board is called"
-    field_path: ".title"
-    candid_type: "text"
+    targets:
+      - canister: board
+        field_path: ".title"
 
   # Another field of the same argument, asked for at the type the canister
   # declares it with, so an answer that is not a nat32 never reaches it.
-  - canister: board
+  - name: capacity
     description: "How many notes the board holds"
-    field_path: ".capacity"
-    candid_type: "nat32"
+    type: "nat32"
+    targets:
+      - canister: board
+        field_path: ".capacity"
 
-  # An environment variable. Its value is always text, and it needs no
+  # An environment variable. It holds the answer as text, and it needs no
   # placeholder in the manifest.
-  - canister: board
+  - name: announcement
     description: "An announcement shown above the notes"
-    env: ANNOUNCEMENT
+    targets:
+      - canister: board
+        env: ANNOUNCEMENT

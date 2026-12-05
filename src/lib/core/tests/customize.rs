@@ -66,38 +66,54 @@ fn answer(text: &str) -> Option<String> {
 /// Every type a plain input can ask for, an optional one, and one only Candid
 /// syntax can spell.
 const EVERY_KIND: &str = indoc! {r#"
-    options:
-    - canister: app
+    variables:
+    - name: title
       description: Title
-      field_path: ".title"
-      candid_type: text
-    - canister: app
+      type: text
+      targets:
+      - canister: app
+        field_path: ".title"
+    - name: capacity
       description: Capacity
-      field_path: ".capacity"
-      candid_type: nat8
-    - canister: app
+      type: nat8
+      targets:
+      - canister: app
+        field_path: ".capacity"
+    - name: open_to_anyone
       description: Open to anyone
-      field_path: ".open"
-      candid_type: bool
-    - canister: app
+      type: bool
+      targets:
+      - canister: app
+        field_path: ".open"
+    - name: owner
       description: Owner
-      field_path: ".owner"
-      candid_type: principal
-    - canister: app
+      type: principal
+      targets:
+      - canister: app
+        field_path: ".owner"
+    - name: theme
       description: Theme
-      field_path: ".theme"
-      candid_type: "variant { light; dark }"
-    - canister: app
+      type: "variant { light; dark }"
+      targets:
+      - canister: app
+        field_path: ".theme"
+    - name: motto
       description: Motto
-      field_path: ".motto"
-      candid_type: opt text
-    - canister: app
+      type: opt text
+      targets:
+      - canister: app
+        field_path: ".motto"
+    - name: tags
       description: Tags
-      field_path: ".tags"
-      candid_type: vec text
-    - canister: app
+      type: vec text
+      targets:
+      - canister: app
+        field_path: ".tags"
+    - name: announcement
       description: Announcement
-      env: ANNOUNCEMENT
+      targets:
+      - canister: app
+        env: ANNOUNCEMENT
 "#};
 
 const EVERY_KIND_ARGS: &str = r#"(record { title = "t"; capacity = 1 : nat8; open = false; owner = principal "aaaaa-aa"; theme = variant { light }; motto = null; tags = vec {} })"#;
@@ -126,7 +142,7 @@ fn a_bundle_without_the_file_asks_nothing() {
 }
 
 #[test]
-fn each_option_is_asked_with_the_input_its_type_calls_for() {
+fn each_variable_is_asked_with_the_input_its_type_calls_for() {
     let bundle = load(EVERY_KIND_ARGS, EVERY_KIND);
     let asked = asked(&bundle);
 
@@ -163,7 +179,60 @@ fn each_option_is_asked_with_the_input_its_type_calls_for() {
             ("Announcement", "text", &Input::Text, false),
         ]
     );
-    assert!(asked.iter().all(|q| q.canisters == "app"));
+    let names: Vec<&str> = asked.iter().map(|q| q.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "title",
+            "capacity",
+            "open_to_anyone",
+            "owner",
+            "theme",
+            "motto",
+            "tags",
+            "announcement"
+        ]
+    );
+}
+
+/// A variable is asked once however many places it is written to, and the one
+/// answer reaches each of them: typed in the init args, as its digits in the
+/// environment variable.
+#[test]
+fn one_answer_is_written_to_every_target_of_its_variable() {
+    let bundle = load(
+        "(record { capacity = 1 : nat8 })",
+        indoc! {r#"
+            variables:
+            - name: capacity
+              description: Capacity
+              type: nat8
+              targets:
+              - canister: app
+                field_path: ".capacity"
+              - canister: app
+                env: CAPACITY
+        "#},
+    );
+    let asked = asked(&bundle);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].input, Input::Number);
+
+    let customizations = resolve(
+        bundle.customize.as_ref(),
+        &bundle.project,
+        "local",
+        &[answer("200")],
+    )
+    .unwrap();
+    assert_eq!(
+        customizations.init_args["app"].to_string(),
+        "(record { capacity = 200 : nat8 })"
+    );
+    assert_eq!(
+        customizations.env_vars["app"],
+        [("CAPACITY".to_owned(), "200".to_owned())].into()
+    );
 }
 
 #[test]
@@ -188,7 +257,7 @@ fn answers_are_read_as_what_was_asked_for_and_put_where_the_file_says() {
     )
     .unwrap();
 
-    // Every answer sits in the field its option named, at the type it was
+    // Every answer sits in the field its variable targets, at the type it was
     // asked for — which is what the canister is installed with.
     let args = &customizations.init_args["app"];
     let printed = args.to_string();
@@ -216,11 +285,13 @@ fn an_answered_optional_is_wrapped_in_its_opt() {
     let bundle = load(
         "(record { motto = null })",
         indoc! {r#"
-            options:
-            - canister: app
+            variables:
+            - name: motto
               description: Motto
-              field_path: ".motto"
-              candid_type: opt text
+              type: opt text
+              targets:
+              - canister: app
+                field_path: ".motto"
         "#},
     );
     let customizations = resolve(
@@ -275,11 +346,13 @@ fn a_number_is_digits_not_any_candid_that_happens_to_parse() {
     let bundle = load(
         "(record { capacity = 1 : nat8 })",
         indoc! {r#"
-            options:
-            - canister: app
+            variables:
+            - name: capacity
               description: Capacity
-              field_path: ".capacity"
-              candid_type: nat8
+              type: nat8
+              targets:
+              - canister: app
+                field_path: ".capacity"
         "#},
     );
     for wrong in ["", "five", r#""5""#, "record { 5 }"] {
@@ -322,11 +395,13 @@ fn a_field_the_init_args_do_not_have_is_a_problem_with_no_question() {
     let bundle = load(
         "(record { title = \"t\" })",
         indoc! {r#"
-            options:
-            - canister: app
+            variables:
+            - name: subtitle
               description: Subtitle
-              field_path: ".subtitle"
-              candid_type: text
+              type: text
+              targets:
+              - canister: app
+                field_path: ".subtitle"
         "#},
     );
     let problems = resolve(
@@ -348,17 +423,19 @@ fn a_field_the_init_args_do_not_have_is_a_problem_with_no_question() {
 #[test]
 fn a_file_that_cannot_be_honoured_refuses_the_bundle() {
     // Not the shape of the file at all.
-    let message = refusal("()", "options: 3\n");
+    let message = refusal("()", "variables: 3\n");
     assert!(message.contains("customizations"), "{message}");
 
     // A canister the bundle does not declare.
     let message = refusal(
         "()",
         indoc! {r#"
-            options:
-            - canister: backend
+            variables:
+            - name: title
               description: Title
-              env: TITLE
+              targets:
+              - canister: backend
+                env: TITLE
         "#},
     );
     assert!(message.contains("backend"), "{message}");
@@ -367,25 +444,63 @@ fn a_file_that_cannot_be_honoured_refuses_the_bundle() {
     let message = refusal(
         "(record { title = \"t\" })",
         indoc! {r#"
-            options:
-            - canister: app
+            variables:
+            - name: title
               description: Title
-              field_path: ".title"
-              candid_type: "recrod {}"
+              type: "recrod {}"
+              targets:
+              - canister: app
+                field_path: ".title"
         "#},
     );
-    assert!(message.contains("candid_type"), "{message}");
+    assert!(message.contains("recrod"), "{message}");
 
     // A field path that is not one.
     let message = refusal(
         "(record { title = \"t\" })",
         indoc! {r#"
-            options:
-            - canister: app
+            variables:
+            - name: title
               description: Title
-              field_path: "title"
-              candid_type: text
+              type: text
+              targets:
+              - canister: app
+                field_path: "title"
         "#},
     );
-    assert!(message.contains("field_path"), "{message}");
+    assert!(message.contains("field path"), "{message}");
+
+    // A type an environment variable cannot hold as text.
+    let message = refusal(
+        "()",
+        indoc! {r#"
+            variables:
+            - name: tags
+              description: Tags
+              type: vec text
+              targets:
+              - canister: app
+                env: TAGS
+        "#},
+    );
+    assert!(message.contains("tags"), "{message}");
+
+    // Two variables written to the one place.
+    let message = refusal(
+        "()",
+        indoc! {r#"
+            variables:
+            - name: first
+              description: First
+              targets:
+              - canister: app
+                env: SHARED
+            - name: second
+              description: Second
+              targets:
+              - canister: app
+                env: SHARED
+        "#},
+    );
+    assert!(message.contains("SHARED"), "{message}");
 }

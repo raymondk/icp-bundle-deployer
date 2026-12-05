@@ -426,7 +426,11 @@ test('asks what the customizations file declares', () => {
     'a title, a capacity and an announcement',
   )
   assertEqual(questions[0].description, 'What the board is called', 'the description is the file\'s')
-  assert(questions.every((q) => q.canisters === 'board'), 'every option is for the board')
+  assertEqual(
+    questions.map((q) => q.name).join(' '),
+    'title capacity announcement',
+    'each question carries its variable\'s name',
+  )
 })
 
 test('refuses an answer that is not what was asked for, before creating anything', () => {

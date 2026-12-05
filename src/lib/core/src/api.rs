@@ -56,7 +56,7 @@ impl Bundle {
 
     /// What the bundle asks of whoever deploys it to `environment`, in the
     /// order its `icp_customize.yaml` lists it: one `CustomizeQuestion` per
-    /// option that reaches a canister of that environment. Empty for a bundle
+    /// variable that reaches a canister of that environment. Empty for a bundle
     /// that asks nothing.
     #[wasm_bindgen(unchecked_return_type = "CustomizeQuestion[]")]
     pub fn questions(&self, environment: &str) -> Result<JsValue, JsValue> {
@@ -104,8 +104,8 @@ export type CustomizeInput =
 
 /** One thing a bundle's `icp_customize.yaml` asks of whoever deploys it. */
 export interface CustomizeQuestion {
-  /** The canisters the answer goes to, as the file wrote them. */
-  canisters: string
+  /** The variable's name, as the file spells it. */
+  name: string
   /** What the file says to ask for. */
   description: string
   /** The Candid type the answer is a value of. */

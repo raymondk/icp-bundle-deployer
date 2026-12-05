@@ -99,10 +99,10 @@ export interface Deployer {
   load(source: BundleSource): Promise<Bundle>
   /**
    * What a loaded bundle asks of whoever deploys it, from its
-   * `icp_customize.yaml`: one question per option, in the file's order, each
+   * `icp_customize.yaml`: one question per variable, in the file's order, each
    * saying what kind of input can ask for it. Empty for a bundle that asks
-   * nothing. The questions are those of this deployer's environment — an option
-   * for a canister the environment leaves out is not asked.
+   * nothing. The questions are those of this deployer's environment — a variable
+   * none of whose targets is in the environment is not asked.
    */
   questions(bundle: Bundle): CustomizeQuestion[]
   /**

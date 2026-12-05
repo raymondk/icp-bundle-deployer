@@ -67,10 +67,9 @@ function selectHtml(attributes: string, options: readonly string[], optional: bo
     </select>`
 }
 
-/** Where the answer goes and what it has to be, under the field. */
+/** What the bundle calls the variable and what it has to be, under the field. */
 function hintHtml(question: CustomizeQuestion): string {
-  const many = question.canisters.includes(',')
-  return `For ${many ? 'canisters' : 'canister'} <code>${escapeHtml(question.canisters)}</code>, as
+  return `<code>${escapeHtml(question.name)}</code>, as
     <code>${escapeHtml(question.candidType)}</code>.`
 }
 

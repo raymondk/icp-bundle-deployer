@@ -10,7 +10,7 @@ canisters:
       type: "@dfinity/motoko@v5.1.0"
 
     # The init argument, with a placeholder in each field a customization
-    # fills in. An answer is substituted into the field its option names, so
+    # fills in. An answer is substituted into the field its variable targets, so
     # the field has to be here to be replaced; a number carries its type
     # because an untyped one is encoded as `int`.
     init_args: '(record { title = "Notice board"; capacity = 3 : nat32 })'

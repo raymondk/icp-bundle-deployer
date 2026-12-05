@@ -401,14 +401,18 @@ fn customizable_bundle() -> Vec<u8> {
               sha256: {}
     "#, icp_bundle_deployer_core::bundle::sha256_hex(WASM)};
     let customize = indoc::indoc! {r#"
-        options:
-        - canister: app
+        variables:
+        - name: title
           description: Title
-          field_path: ".title"
-          candid_type: text
-        - canister: app
+          type: text
+          targets:
+          - canister: app
+            field_path: ".title"
+        - name: announcement
           description: Announcement
-          env: ANNOUNCEMENT
+          targets:
+          - canister: app
+            env: ANNOUNCEMENT
     "#};
     tar(vec![
         file("icp.yaml", manifest),

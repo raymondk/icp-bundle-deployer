@@ -7,9 +7,9 @@ reaches the canister a different way:
 
 | Asked for | Declared as | How it reaches the canister |
 |---|---|---|
-| What the board is called | `field_path: ".title"`, `candid_type: "text"` | substituted into the `title` field of the **init arg** |
-| How many notes it holds | `field_path: ".capacity"`, `candid_type: "nat32"` | substituted into the `capacity` field of the **init arg** |
-| An announcement | `env: ANNOUNCEMENT` | set as an **environment variable** in the canister's settings |
+| What the board is called | `title`, a `text`, targeting `field_path: ".title"` | substituted into the `title` field of the **init arg** |
+| How many notes it holds | `capacity`, a `nat32`, targeting `field_path: ".capacity"` | substituted into the `capacity` field of the **init arg** |
+| An announcement | `announcement`, a `text`, targeting `env: ANNOUNCEMENT` | set as an **environment variable** in the canister's settings |
 
 and all three then reach its **sync step**, which seeds the board according to them.
 
@@ -33,7 +33,7 @@ and [`icp.yaml`](./icp.yaml) declares the value it is installed with:
 init_args: '(record { title = "Notice board"; capacity = 3 : nat32 })'
 ```
 
-An option addresses a field of that value by path — `.title` is the `title` field of the
+A variable targets a field of that value by path — `.title` is the `title` field of the
 first argument — and says which Candid type to ask for it at. The answer replaces the field
 and nothing else, so the manifest's value is both the default for a deployment that asks
 nothing and the shape the answers are put into. The field has to be there to be replaced.
@@ -43,7 +43,7 @@ laid over whatever the manifest declares under `environment_variables`. The cani
 it with `Runtime.envVar` as it is installed or upgraded ([`src/main.mo`](./src/main.mo)); a
 deployment applies settings before it installs, so the value just answered is the one read.
 
-**The sync step.** An option cannot address a sync step: a customization is an init arg or an
+**The sync step.** A variable cannot target a sync step: a customization is an init arg or an
 environment variable. What a step can do is ask the canister what it was customized with.
 [`sync/seed.js`](./sync/seed.js), run by the
 [icp-js sync plugin](https://github.com/dfinity/icp-cli-quickjs-plugin), calls the board's
@@ -64,7 +64,7 @@ icp project bundle -o notice-board.icp
 ```
 
 Drop `notice-board.icp` onto the bundle deployer. Under the application name it shows a
-**Customize** section with a field per option — two text fields and a number — and deploys
+**Customize** section with a field per variable — two text fields and a number — and deploys
 with what you type. Answer `Kitchen board`, `4` and `The fridge is being replaced`, and:
 
 ```bash

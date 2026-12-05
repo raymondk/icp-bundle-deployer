@@ -510,26 +510,36 @@ canisters:
 `
 
 const CUSTOMIZE = `
-options:
-- canister: app
+variables:
+- name: title
   description: Title
-  field_path: ".title"
-  candid_type: text
-- canister: app
+  type: text
+  targets:
+  - canister: app
+    field_path: ".title"
+- name: capacity
   description: Capacity
-  field_path: ".capacity"
-  candid_type: nat32
-- canister: app
+  type: nat32
+  targets:
+  - canister: app
+    field_path: ".capacity"
+- name: theme
   description: Theme
-  field_path: ".theme"
-  candid_type: "variant { light; dark }"
-- canister: app
+  type: "variant { light; dark }"
+  targets:
+  - canister: app
+    field_path: ".theme"
+- name: motto
   description: Motto
-  field_path: ".motto"
-  candid_type: opt text
-- canister: app
+  type: opt text
+  targets:
+  - canister: app
+    field_path: ".motto"
+- name: announcement
   description: Announcement
-  env: ANNOUNCEMENT
+  targets:
+  - canister: app
+    env: ANNOUNCEMENT
 `
 
 test('a bundle without a customizations file asks nothing', async () => {
@@ -545,10 +555,10 @@ test('turns the file into questions a form can ask', async () => {
   assertEqual(
     questions.map((q) => `${q.description}:${q.input.kind}:${q.optional ? 'optional' : 'required'}`).join(' '),
     'Title:text:required Capacity:number:required Theme:choice:required Motto:text:optional Announcement:text:required',
-    'one question per option, each with the input its type calls for',
+    'one question per variable, each with the input its type calls for',
   )
   assertEqual(questions[1].candidType, 'nat32', 'the type the answer is read as')
-  assertEqual(questions[0].canisters, 'app', 'the canisters the answer goes to')
+  assertEqual(questions[0].name, 'title', 'the name the file gives the variable')
   const theme = questions[2].input
   assert(theme.kind === 'choice', 'a variant of bare cases is a choice')
   assertEqual(theme.options.join(','), 'dark,light', 'between its cases')
@@ -571,10 +581,12 @@ test('says which answers are not what was asked for', async () => {
 
 test('a customizations file the bundle cannot honour raises ManifestError', async () => {
   const unknown = `
-options:
-- canister: backend
+variables:
+- name: title
   description: Title
-  env: TITLE
+  targets:
+  - canister: backend
+    env: TITLE
 `
   const error = await caught(() =>
     loadBundle(bundle(CUSTOMIZABLE, [{ name: 'icp_customize.yaml', content: unknown }])),

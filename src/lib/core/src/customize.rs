@@ -1,9 +1,9 @@
 //! What a bundle asks of whoever deploys it.
 //!
 //! A bundle may carry an `icp_customize.yaml` beside its manifest: a list of
-//! options, each one a question, the canisters its answer goes to, and where it
-//! goes — a field of the init args those canisters are installed with, or one
-//! of their environment variables. `icp deploy --customize` asks the questions
+//! variables, each one a name, a question, the type its answer is a value of,
+//! and every place that one answer is written — a field of the init args a
+//! canister is installed with, or one of its environment variables. `icp deploy --customize` asks the questions
 //! on a terminal; this deployer has a page, so it hands the questions out as
 //! data, takes the answers back as text, and leaves the asking to a form.
 //!
@@ -39,8 +39,8 @@ use crate::files::{BundleFiles, ROOT};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
-    /// The canisters the answer goes to, as the file wrote them.
-    pub canisters: String,
+    /// The variable's name, as the file spells it.
+    pub name: String,
     /// What the file says to ask for.
     pub description: String,
     /// The Candid type the answer is a value of.
@@ -99,9 +99,10 @@ impl Problem {
 /// Read the bundle's customizations file, if it carries one, and hold it to
 /// everything that can be checked before anyone is asked anything: that it
 /// parses, that every canister it names is one the bundle declares, and that in
-/// each environment its options can be turned into questions — a field path
-/// that is not one, a Candid type that does not parse, or init args in a format
-/// no field can be substituted into are all refused here, while the bundle is
+/// each environment its variables can be turned into questions — a Candid type
+/// that does not parse, one with no spelling as text bound for an environment
+/// variable, or init args in a format no field can be substituted into are all
+/// refused here, while the bundle is
 /// still bytes in a tab.
 pub async fn load(
     files: &BundleFiles,
@@ -130,8 +131,8 @@ pub async fn load(
 
 /// Settle on the questions a deployment to `environment` is to be asked.
 ///
-/// Scoped the way the deployment is: an option is asked about only if one of
-/// its canisters is in the environment, and a field is substituted into the
+/// Scoped the way the deployment is: a variable is asked about only if one of
+/// its targets' canisters is in the environment, and a field is substituted into the
 /// init args that environment installs with.
 fn plan(
     manifest: &CustomizeManifest,
@@ -178,7 +179,7 @@ pub fn questions(
 fn question(prompt: &CustomizePrompt) -> Question {
     let (input, optional) = input_for(&prompt.type_env, &prompt.ty);
     Question {
-        canisters: prompt.canisters.clone(),
+        name: prompt.name.clone(),
         description: prompt.description.clone(),
         candid_type: prompt.ty.to_string(),
         input,

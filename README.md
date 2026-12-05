@@ -199,30 +199,38 @@ toolchain is pinned in [`mops.toml`](./mops.toml) rather than in `icp.yaml`.
 
 A bundle can ask whoever deploys it for values, by carrying an `icp_customize.yaml` beside
 its `icp.yaml` — the file `icp deploy --customize` reads, and that `icp project bundle`
-packages. It is a list of options, each one naming the canisters it applies to, what to ask,
-and where the answer goes:
+packages. It is a list of variables, each one a name, what to ask, the Candid type the
+answer is a value of, and its targets — every place the one answer is written:
 
 ```yaml
-options:
-  # A field of the canister's init args, asked for at a Candid type.
-  - canister: board
+variables:
+  # A field of a canister's init args, asked for at a Candid type.
+  - name: capacity
     description: "How many notes the board holds"
-    field_path: ".capacity"
-    candid_type: "nat32"
+    type: "nat32"
+    targets:
+      - canister: board
+        field_path: ".capacity"
 
-  # One of the canister's environment variables. Always text.
-  - canister: [board, frontend]
+  # Asked once and written to several places: a field of one canister's init
+  # args, and an environment variable of two others. `type` is `text` unless
+  # the variable says otherwise.
+  - name: announcement
     description: "An announcement shown above the notes"
-    env: ANNOUNCEMENT
+    targets:
+      - canister: board
+        field_path: ".announcement"
+      - canister: [frontend, admin]
+        env: ANNOUNCEMENT
 ```
 
 When the loaded bundle has one, the install form grows a **Customize** section with a field
-per option, labelled with the option's description and saying which canisters it is for and
-at what type. The kind of field follows from the Candid type:
+per variable — one, however many places its answer goes — labelled with the variable's
+description and saying its name and type. The kind of field follows from the Candid type:
 
 | Candid type | Field |
 |---|---|
-| `text`, and every environment variable | a text field, taken as typed — no quotes |
+| `text`, which is also what a variable with no `type` is | a text field, taken as typed — no quotes |
 | `nat`, `int`, their fixed widths, `float32`, `float64` | a number, checked against the type's range |
 | `bool` | a choice between `true` and `false` |
 | `principal` | a text field, checked to be a principal |
@@ -234,19 +242,22 @@ Pressing **Deploy** first reads every answer as a value of the type it was asked
 that is not — letters where a `nat32` belongs, a principal that does not parse, a required
 field left empty — is marked where it is with the reason, and nothing happens: no name is
 reserved and no canister created. Once they all read, the deployment runs as it otherwise
-would, with the answers applied by `icp deploy`'s own operation:
+would, with each answer applied to every one of its targets by `icp deploy`'s own operation:
 
-- an **init arg** answer is substituted into the field its `field_path` names, inside the
+- an **init arg** target has the answer substituted into the field its `field_path` names, inside the
   `init_args` the manifest declares, and the canister is installed with the result. The
   manifest's value is the shape the answers go into, so a field has to be there to be
-  replaced; a bundle whose option names a field its init args do not have is reported when
+  replaced; a bundle whose variable targets a field its init args do not have is reported when
   the answers are checked. On an upgrade the customized value is passed too, unless the
   manifest declares separate `upgrade_args`;
-- an **environment variable** answer is laid over the manifest's `environment_variables`
-  and set with the canister's other settings, before its wasm is installed and long before
-  its sync steps run.
+- an **environment variable** target has the answer laid over the manifest's
+  `environment_variables` and set with the canister's other settings, before its wasm is
+  installed and long before its sync steps run. A variable holds text, so the answer goes
+  in as it plainly spells — a number as its digits, a principal in its textual form — and a
+  variable whose type has no such spelling (a record, a variant, a vector, an `opt`) cannot
+  target one.
 
-A sync step is not something an option can address, but it runs last, against canisters
+A sync step is not something a variable can target, but it runs last, against canisters
 that already have their customized init args and variables — so a step that asks its
 canister what it was configured with acts on the answers.
 [`examples/notice-board`](./examples/notice-board) is a small project that does all three:
@@ -254,8 +265,8 @@ a canister customized through two fields of its init arg and one environment var
 whose sync step seeds it to the capacity that was answered.
 
 The file is held to the rules the rest of a bundle is: one that does not parse, names a
-canister the bundle does not declare, or has a `field_path` or `candid_type` that is not
-one refuses the bundle at load time, with a `ManifestError`. A workspace bundle has one
+canister the bundle does not declare, has a `field_path` or `type` that is not one, uses a
+name twice or writes two variables to the same place refuses the bundle at load time, with a `ManifestError`. A workspace bundle has one
 file, at its root, and reaches a dependency's canister by its key (`vendor/lib:backend`).
 
 The answers are not kept. Upgrading an application with a bundle that asks questions asks
