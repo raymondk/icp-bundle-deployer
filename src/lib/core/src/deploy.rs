@@ -35,6 +35,7 @@ use icp_project::{
     host::{EnvironmentSelection, Host, Ignore},
     network::NetworkUrls,
     operations::{
+        customize::Customizations,
         deploy::{DeployParams, DeployReport, deploy as run},
         task::Task,
     },
@@ -209,6 +210,10 @@ pub async fn deploy(
         // canister and applies to an upgrade only; skipped for now.
         yes: true,
         args: None,
+        // What a bundle's `icp_customize.yaml` asks of whoever deploys it. Not
+        // read yet: a bundle deploys with its manifest's values as written,
+        // which is what `icp deploy` does without `--customize`.
+        customizations: Customizations::default(),
     };
 
     // The operation asks for its means of calling canisters at the first

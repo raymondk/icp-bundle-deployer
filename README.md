@@ -125,8 +125,9 @@ you control them.
 One thing that operation does not have in a browser is a clock: it waits a moment after
 starting a canister before its sync plugin's first query, and it reaches the clock through
 tokio's timers, which have nothing to run on in wasm. Until that wait goes through a seam
-upstream, the core builds against a branch of a fork that is upstream plus that one change
-([`Cargo.toml`](./src/lib/core/Cargo.toml) says which).
+upstream, the core builds against a branch of a fork: the icp-cli branch that adds
+customization files ([dfinity/icp-cli#903](https://github.com/dfinity/icp-cli/pull/903))
+plus that one change ([`Cargo.toml`](./src/lib/core/Cargo.toml) says which).
 
 ## Your applications
 
