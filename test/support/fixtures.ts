@@ -15,6 +15,7 @@
  * discovery and colocation across two canisters.
  */
 
+import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { sha256Hex } from '../../src/lib'
 import { createTar, gzip } from './tar'
@@ -227,4 +228,68 @@ environments: []
   )
 
   return { bytes, assets, script: { greeting: GREETING, config: CONFIG } }
+}
+
+/** The example project the README points at, which this builds a bundle of. */
+const NOTICE_BOARD = 'examples/notice-board'
+
+/**
+ * The bundle of `examples/notice-board`: a canister that is customized through
+ * its init arg, an environment variable and its sync step, with the
+ * `icp_customize.yaml` that asks for all three.
+ *
+ * It holds what `icp project bundle` writes for that project — the canister
+ * built by `mops build`, the project's own customizations file, sync script and
+ * seed notes, and a manifest resolved to pre-built steps — assembled here
+ * rather than by that command, which only packages a customizations file from
+ * the icp-cli branch that introduces them. The init args and the environment
+ * variable below are the ones the project's `icp.yaml` declares.
+ */
+export async function noticeBoardBundle(): Promise<Uint8Array> {
+  // The two commands the Motoko recipe runs for the canister.
+  execFileSync('mops', ['install'], { cwd: NOTICE_BOARD, stdio: 'ignore' })
+  execFileSync('mops', ['build', 'board', '--output', '.mops/.build'], {
+    cwd: NOTICE_BOARD,
+    stdio: 'ignore',
+  })
+  const canister = new Uint8Array(await readFile(`${NOTICE_BOARD}/.mops/.build/board.wasm`))
+  const jsPlugin = await cached('icp-js-plugin.wasm', JS_PLUGIN)
+
+  const manifest = `
+canisters:
+- name: board
+  settings:
+    environment_variables:
+      ANNOUNCEMENT: ''
+  init_args:
+    value: '(record { title = "Notice board"; capacity = 3 : nat32 })'
+    format: candid
+  build:
+    steps:
+    - type: pre-built
+      path: canisters/board.wasm
+      sha256: ${await sha256Hex(canister)}
+  sync:
+    steps:
+    - type: plugin
+      path: plugins/icp-js.wasm
+      sha256: ${await sha256Hex(jsPlugin)}
+      files:
+        script: plugins/board/sync/seed.js
+        notes: plugins/board/sync/notes.json
+dependencies: []
+networks: []
+environments: []
+`
+
+  return gzip(
+    createTar([
+      { name: 'icp.yaml', content: manifest },
+      { name: 'icp_customize.yaml', content: await readFile(`${NOTICE_BOARD}/icp_customize.yaml`) },
+      { name: 'canisters/board.wasm', content: canister },
+      { name: 'plugins/icp-js.wasm', content: jsPlugin },
+      { name: 'plugins/board/sync/seed.js', content: await readFile(`${NOTICE_BOARD}/sync/seed.js`) },
+      { name: 'plugins/board/sync/notes.json', content: await readFile(`${NOTICE_BOARD}/sync/notes.json`) },
+    ]),
+  )
 }

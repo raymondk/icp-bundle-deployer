@@ -59,6 +59,17 @@ for (const { name, canisterId } of result.deployed) {
 }
 ```
 
+A bundle that asks to be customized says what it asks through the same deployer, and takes
+the answers with the deployment — see [Customizing a deployment](#customizing-a-deployment):
+
+```ts
+const questions = deployer.questions(bundle)       // what to ask, and with what kind of input
+const answers = ['Kitchen board', '4', null]       // one per question, null for one left empty
+const problems = deployer.checkAnswers(bundle, answers)  // empty when they can be deployed with
+
+const result = await deployer.deploy(bundle, { answers })
+```
+
 A bundle can be a `File`, `Blob`, `Uint8Array`, `ArrayBuffer`, or an already-loaded
 `Bundle`, so the same call works from a drop zone or from a file read off disk. A
 subnet may be a `Principal` or its text form. A loaded `Bundle` carries its `fileName`,
@@ -184,6 +195,86 @@ recorded canisters upgrades as a plain install under its name.
 The canister builds with `mops build` through the `@dfinity/motoko` recipe, so the Motoko
 toolchain is pinned in [`mops.toml`](./mops.toml) rather than in `icp.yaml`.
 
+## Customizing a deployment
+
+A bundle can ask whoever deploys it for values, by carrying an `icp_customize.yaml` beside
+its `icp.yaml` — the file `icp deploy --customize` reads, and that `icp project bundle`
+packages. It is a list of variables, each one a name, what to ask, the Candid type the
+answer is a value of, and its targets — every place the one answer is written:
+
+```yaml
+variables:
+  # A field of a canister's init args, asked for at a Candid type.
+  - name: capacity
+    description: "How many notes the board holds"
+    type: "nat32"
+    targets:
+      - canister: board
+        field_path: ".capacity"
+
+  # Asked once and written to several places: a field of one canister's init
+  # args, and an environment variable of two others. `type` is `text` unless
+  # the variable says otherwise.
+  - name: announcement
+    description: "An announcement shown above the notes"
+    targets:
+      - canister: board
+        field_path: ".announcement"
+      - canister: [frontend, admin]
+        env: ANNOUNCEMENT
+```
+
+When the loaded bundle has one, the install form grows a **Customize** section with a field
+per variable — one, however many places its answer goes — labelled with the variable's
+description and saying its name and type. The kind of field follows from the Candid type:
+
+| Candid type | Field |
+|---|---|
+| `text`, which is also what a variable with no `type` is | a text field, taken as typed — no quotes |
+| `nat`, `int`, their fixed widths, `float32`, `float64` | a number, checked against the type's range |
+| `bool` | a choice between `true` and `false` |
+| `principal` | a text field, checked to be a principal |
+| a `variant` none of whose cases carries a value | a choice between the cases |
+| `opt` of any of the above | the same field, marked optional; left empty it is `null` |
+| anything else — a record, a vector, a variant with payloads | a text area taking a Candid value |
+
+Pressing **Deploy** first reads every answer as a value of the type it was asked for. One
+that is not — letters where a `nat32` belongs, a principal that does not parse, a required
+field left empty — is marked where it is with the reason, and nothing happens: no name is
+reserved and no canister created. Once they all read, the deployment runs as it otherwise
+would, with each answer applied to every one of its targets by `icp deploy`'s own operation:
+
+- an **init arg** target has the answer substituted into the field its `field_path` names, inside the
+  `init_args` the manifest declares, and the canister is installed with the result. The
+  manifest's value is the shape the answers go into, so a field has to be there to be
+  replaced; a bundle whose variable targets a field its init args do not have is reported when
+  the answers are checked. On an upgrade the customized value is passed too, unless the
+  manifest declares separate `upgrade_args`;
+- an **environment variable** target has the answer laid over the manifest's
+  `environment_variables` and set with the canister's other settings, before its wasm is
+  installed and long before its sync steps run. A variable holds text, so the answer goes
+  in as it plainly spells — a number as its digits, a principal in its textual form — and a
+  variable whose type has no such spelling (a record, a variant, a vector, an `opt`) cannot
+  target one.
+
+A sync step is not something a variable can target, but it runs last, against canisters
+that already have their customized init args and variables — so a step that asks its
+canister what it was configured with acts on the answers.
+[`examples/notice-board`](./examples/notice-board) is a small project that does all three:
+a canister customized through two fields of its init arg and one environment variable,
+whose sync step seeds it to the capacity that was answered.
+
+The file is held to the rules the rest of a bundle is: one that does not parse, names a
+canister the bundle does not declare, has a `field_path` or `type` that is not one, uses a
+name twice or writes two variables to the same place refuses the bundle at load time, with a `ManifestError`. A workspace bundle has one
+file, at its root, and reaches a dependency's canister by its key (`vendor/lib:backend`).
+
+The answers are not kept. Upgrading an application with a bundle that asks questions asks
+them again, and an answer left out is not carried over from the last deployment.
+
+Through the library, `deploy` without `answers` deploys a customizable bundle with its
+manifest's values as written — what `icp deploy` does without `--customize`.
+
 ## Choosing a subnet
 
 A deployment lands on exactly one subnet, resolved once before anything is created, so
@@ -288,8 +379,8 @@ one carries has nothing left to select.
 
 Rejected before anything is deployed, each with a specific message: build steps that are
 not `pre-built`, wasms or plugins referenced by URL instead of by path, `script` sync steps
-(a browser has no shell), and sync plugins built against an interface version this deployer
-has no bindings for.
+(a browser has no shell), sync plugins built against an interface version this deployer
+has no bindings for, and an `icp_customize.yaml` that could not be asked about.
 
 A bundle built from a workspace carries its dependencies too — the root project at the
 archive root and each dependency at the directory it sits in relative to that root — and
@@ -347,8 +438,11 @@ at all, and the point is that a bad bundle is rejected before any canister exist
 cases live in `src/lib/core`, which `npm test` runs with `cargo test` before the
 TypeScript suite checks that a refusal reaches a caller as the error class it can branch
 on. The core also drives the deploy operation against a stand-in network there, to check
-the one thing this deployer adds around it: a canister whose id is already in the store is
-not created again and is installed in the mode its status calls for.
+the things this deployer adds around it: a canister whose id is already in the store is
+not created again and is installed in the mode its status calls for, and the answers to a
+bundle's customizations arrive as the init arg it is installed with and the environment
+variables it is given. How each Candid type is asked for, and how what was typed is read
+back as a value of it, is tested there too.
 
 The registry's rules — what a name may be, that a name is reserved per caller, that an
 update keeps `created` and bumps `updated`, that callers see only their own records and an
@@ -366,7 +460,10 @@ two-canister bundle from the published certified-assets release (cached under
 `.cache/` after the first run), funds a fresh identity with `icp cycles transfer`,
 deploys through the same modules the page uses, and then checks the result from
 outside: module hashes, controllers, colocation on one subnet, the injected canister
-IDs in the `ic_env` cookie, and the synced site's redirects, clean URLs and 404. It also
+IDs in the `ic_env` cookie, and the synced site's redirects, clean URLs and 404. It builds
+the [notice board example](./examples/notice-board) with `mops` and deploys it with answers
+to its customizations, then asks the canister what it was given: the init arg fields, the
+environment variable, and what its sync step seeded because of them. It also
 deploys the registry with `icp deploy registry` and drives create, list, update and the
 refusals through the same client module the page uses.
 
@@ -382,8 +479,9 @@ refusals through the same client module the page uses.
 | `src/lib/plugin/` | plugin transpilation, the WASI sandbox, the plugin's canister imports |
 | `src/lib/core/` | the Rust core: the archive, the manifest, the seams the deploy operation runs against |
 | `src/lib/wasm/` | the compiled core, generated by `npm run build:lib` |
-| `src/app/` | the page: network detection, Internet Identity, the registry client, recording, the upgrade plan, UI |
+| `src/app/` | the page: network detection, Internet Identity, the registry client, recording, the upgrade plan, the customization form, UI |
 | `src/registry/` | the registry canister, in Motoko: types, rules, interface |
+| `examples/` | a project to bundle and deploy: a canister that asks to be customized |
 | `test/` | the offline, Motoko and e2e suites |
 
 ## Deploying to mainnet

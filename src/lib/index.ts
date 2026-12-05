@@ -23,6 +23,13 @@
 
 export { createDeployer, DEFAULT_CREATION_CYCLES } from './deployer'
 export type { Deployer, DeployerOptions, DeployOptions, ExistingCanister } from './deployer'
+// What a bundle asks of whoever deploys it, and the answers to it.
+export type {
+  CustomizeAnswer,
+  CustomizeInput,
+  CustomizeProblem,
+  CustomizeQuestion,
+} from './deployer'
 
 export { loadBundle, isBundle, Bundle } from './bundle'
 export type { BundleSource, BundleCanister } from './bundle'

@@ -1,0 +1,3 @@
+# What `icp deploy` and `icp project bundle` leave behind.
+.icp/cache/
+*.icp

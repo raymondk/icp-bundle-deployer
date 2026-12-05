@@ -762,6 +762,7 @@ dependencies = [
  "async-trait",
  "camino",
  "candid",
+ "candid_parser",
  "console_error_panic_hook",
  "flate2",
  "futures",
