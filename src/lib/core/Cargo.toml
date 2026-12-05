@@ -24,13 +24,13 @@ crate-type = ["cdylib", "rlib"]
 # commit makes the wait go through a `Timer` seam on the operations `Host`, the
 # way randomness already does. It is meant to be proposed upstream; once it and
 # #903 land, this goes back to a `main` rev.
-icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "a1dc960cfaf217eadd03fe3f9af7c5c322facf74", default-features = false }
+icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356", default-features = false }
 # The progress-reporting handles `icp-project`'s seams take, and the event stream
 # its deploy operation reports on.
-icp-events = { git = "https://github.com/raymondk/icp-cli", rev = "a1dc960cfaf217eadd03fe3f9af7c5c322facf74" }
+icp-events = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356" }
 # The engine registry's interface, for telling a cloud engine's subnet from an
 # ordinary one the way icp-cli's deploy expects to be told.
-icp-canister-interfaces = { git = "https://github.com/raymondk/icp-cli", rev = "a1dc960cfaf217eadd03fe3f9af7c5c322facf74" }
+icp-canister-interfaces = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356" }
 
 async-trait = "0.1.88"
 camino = "1.1.9"
@@ -57,7 +57,7 @@ wasmparser = { version = "0.258.0", default-features = false, features = ["compo
 # The same crate with its test doubles switched on: a randomness source that
 # always picks first, a clock on which no time has to pass. A dev-dependency's
 # features reach only `cargo test`, so none of it is in the shipped module.
-icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "a1dc960cfaf217eadd03fe3f9af7c5c322facf74", default-features = false, features = ["test-util"] }
+icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356", default-features = false, features = ["test-util"] }
 # The management canister's argument and reply types, for a test double that
 # answers as it would.
 ic-management-canister-types = "0.9.0"

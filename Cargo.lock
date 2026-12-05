@@ -788,7 +788,7 @@ dependencies = [
 [[package]]
 name = "icp-canister-interfaces"
 version = "0.2.0"
-source = "git+https://github.com/raymondk/icp-cli?rev=a1dc960cfaf217eadd03fe3f9af7c5c322facf74#a1dc960cfaf217eadd03fe3f9af7c5c322facf74"
+source = "git+https://github.com/raymondk/icp-cli?rev=bdd60bacafbdbc0c0abdee79bdabee4565d2e356#bdd60bacafbdbc0c0abdee79bdabee4565d2e356"
 dependencies = [
  "bigdecimal",
  "candid",
@@ -801,7 +801,7 @@ dependencies = [
 [[package]]
 name = "icp-events"
 version = "0.2.0"
-source = "git+https://github.com/raymondk/icp-cli?rev=a1dc960cfaf217eadd03fe3f9af7c5c322facf74#a1dc960cfaf217eadd03fe3f9af7c5c322facf74"
+source = "git+https://github.com/raymondk/icp-cli?rev=bdd60bacafbdbc0c0abdee79bdabee4565d2e356#bdd60bacafbdbc0c0abdee79bdabee4565d2e356"
 dependencies = [
  "serde",
  "tokio",
@@ -810,7 +810,7 @@ dependencies = [
 [[package]]
 name = "icp-project"
 version = "0.2.0"
-source = "git+https://github.com/raymondk/icp-cli?rev=a1dc960cfaf217eadd03fe3f9af7c5c322facf74#a1dc960cfaf217eadd03fe3f9af7c5c322facf74"
+source = "git+https://github.com/raymondk/icp-cli?rev=bdd60bacafbdbc0c0abdee79bdabee4565d2e356#bdd60bacafbdbc0c0abdee79bdabee4565d2e356"
 dependencies = [
  "async-trait",
  "bigdecimal",
