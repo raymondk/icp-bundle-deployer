@@ -19,6 +19,7 @@
 pub mod abi;
 pub mod archive;
 pub mod bundle;
+pub mod customize;
 pub mod deploy;
 pub mod events;
 pub mod files;

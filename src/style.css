@@ -251,7 +251,9 @@ button.icon.failed {
 .field > span {
   display: block;
 }
-.field input {
+.field input,
+.field select,
+.field textarea {
   width: 100%;
   box-sizing: border-box;
   margin: 0.35rem 0 0.3rem;
@@ -263,12 +265,39 @@ button.icon.failed {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.field input.invalid {
+.field textarea {
+  resize: vertical;
+}
+.field input.invalid,
+.field select.invalid,
+.field textarea.invalid {
   border-color: var(--error);
 }
-.field input:focus {
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
   outline: none;
   border-color: var(--accent);
+}
+.field .problem {
+  font-size: 0.85em;
+}
+
+/* What the bundle asks for, set apart from what the page asks for. */
+.customize {
+  margin: 0 0 1rem;
+  padding: 0.2rem 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.customize legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
+}
+.customize > .hint {
+  margin: 0.4rem 0 1rem;
+  color: var(--muted);
+  font-size: 0.85em;
 }
 .field .hint {
   color: var(--muted);

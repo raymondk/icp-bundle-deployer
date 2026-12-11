@@ -18,6 +18,7 @@ use icp_project::{
         plugin::{NamedPath, NamedPaths},
         prebuilt::SourceField,
     },
+    operations::customize::CustomizeManifest,
     prelude::*,
     project::consolidate_manifest,
 };
@@ -90,6 +91,9 @@ pub struct LoadedBundle {
     pub files: BundleFiles,
     pub project: Project,
     pub canisters: Vec<CanisterSummary>,
+    /// The bundle's `icp_customize.yaml`, when it carries one: what whoever
+    /// deploys it is asked for. See [`crate::customize`].
+    pub customize: Option<CustomizeManifest>,
 }
 
 /// Read, validate, and verify a bundle.
@@ -145,10 +149,22 @@ pub async fn load_bundle(data: &[u8]) -> Result<LoadedBundle, BundleError> {
         }
     }
 
+    // What the bundle asks of whoever deploys it is part of what it declares,
+    // so a customizations file that could not be honoured refuses the bundle
+    // like any other part of the manifest would.
+    let customize = crate::customize::load(&files, &project)
+        .await
+        .map_err(|message| {
+            BundleError::manifest(format!(
+                "The bundle's customizations cannot be used: {message}"
+            ))
+        })?;
+
     Ok(LoadedBundle {
         files,
         project,
         canisters,
+        customize,
     })
 }
 

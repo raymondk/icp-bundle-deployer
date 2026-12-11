@@ -15,23 +15,29 @@ crate-type = ["cdylib", "rlib"]
 # browser has none of; leaving it off is also what upstream's CI checks builds
 # for `wasm32-unknown-unknown`.
 #
-# Pinned to a branch of a fork rather than to upstream `main`: the deploy
-# operation waits on the clock before syncing, and upstream reaches the clock
-# through tokio's timers, which have nothing to run on in a browser. The branch
-# is upstream at `0964d4a` plus one commit that makes the wait go through a
-# `Timer` seam on the operations `Host`, the way randomness already does. It is
-# meant to be proposed upstream; once it lands, this goes back to a `main` rev.
-icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "b1598bcb8900e40f2824a73b5b4f4d48fb3ba5e8", default-features = false }
+# Pinned to a branch of a fork rather than to upstream `main`, for two things
+# upstream does not have yet. The branch is the head of dfinity/icp-cli#903,
+# which adds customization files — `icp_customize.yaml`, and the
+# `customizations` a deploy is run with — plus one commit of our own: the
+# deploy operation waits on the clock before syncing, and upstream reaches the
+# clock through tokio's timers, which have nothing to run on in a browser. That
+# commit makes the wait go through a `Timer` seam on the operations `Host`, the
+# way randomness already does. It is meant to be proposed upstream; once it and
+# #903 land, this goes back to a `main` rev.
+icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356", default-features = false }
 # The progress-reporting handles `icp-project`'s seams take, and the event stream
 # its deploy operation reports on.
-icp-events = { git = "https://github.com/raymondk/icp-cli", rev = "b1598bcb8900e40f2824a73b5b4f4d48fb3ba5e8" }
+icp-events = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356" }
 # The engine registry's interface, for telling a cloud engine's subnet from an
 # ordinary one the way icp-cli's deploy expects to be told.
-icp-canister-interfaces = { git = "https://github.com/raymondk/icp-cli", rev = "b1598bcb8900e40f2824a73b5b4f4d48fb3ba5e8" }
+icp-canister-interfaces = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356" }
 
 async-trait = "0.1.88"
 camino = "1.1.9"
-candid = "0.10.19"
+candid = "0.10.41"
+# Reads what a form collected as Candid text, for a customization whose type is
+# more than a plain input can ask for.
+candid_parser = "0.4.2"
 console_error_panic_hook = "0.1.7"
 flate2 = { version = "1.1.8", default-features = false, features = ["rust_backend"] }
 futures = "0.3.31"
@@ -51,7 +57,7 @@ wasmparser = { version = "0.258.0", default-features = false, features = ["compo
 # The same crate with its test doubles switched on: a randomness source that
 # always picks first, a clock on which no time has to pass. A dev-dependency's
 # features reach only `cargo test`, so none of it is in the shipped module.
-icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "b1598bcb8900e40f2824a73b5b4f4d48fb3ba5e8", default-features = false, features = ["test-util"] }
+icp-project = { git = "https://github.com/raymondk/icp-cli", rev = "bdd60bacafbdbc0c0abdee79bdabee4565d2e356", default-features = false, features = ["test-util"] }
 # The management canister's argument and reply types, for a test double that
 # answers as it would.
 ic-management-canister-types = "0.9.0"
