@@ -10,7 +10,8 @@
 import { execFileSync } from 'node:child_process'
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity'
 import { Principal } from '@icp-sdk/core/principal'
-import { HttpAgent } from '@icp-sdk/core/agent'
+import { Actor, HttpAgent } from '@icp-sdk/core/agent'
+import { IDL } from '@icp-sdk/core/candid'
 import {
   canisterStatus,
   createDeployer,
@@ -22,7 +23,7 @@ import {
 import { planUpgrade, readStatuses } from '../src/app/plan'
 import { upgradeRecorded } from '../src/app/recording'
 import { createRegistry, RegistryError, type ApplicationInput } from '../src/app/registry'
-import { fullstackBundle } from './support/fixtures'
+import { fullstackBundle, noticeBoardBundle } from './support/fixtures'
 import { assert, assertEqual, assertRejects, group, run, test } from './support/harness'
 import { loadModule } from './support/wasm'
 
@@ -376,6 +377,91 @@ test('brings the record up to date', async () => {
   assertEqual(stored.canisters.map((c) => `${c.name}:${c.state}`).join(','), 'plain:deployed,site:deployed', 'states')
   assert(stored.updated.getTime() > firstRecord.updated.getTime(), 'updated moved forward')
   assertEqual(stored.created.getTime(), firstRecord.created.getTime(), 'created is kept')
+})
+
+group('customization')
+
+// The example project under examples/notice-board, bundled and deployed with
+// answers to what its icp_customize.yaml asks. Each answer reaches the canister
+// a different way — two as fields of its init arg, one as an environment
+// variable — and its sync step then acts on what the canister was given.
+const board = await deployer.load(new File([(await noticeBoardBundle()) as BlobPart], 'notice-board.icp'))
+const questions = deployer.questions(board)
+const TITLE = 'Kitchen board'
+const CAPACITY = 4
+const ANNOUNCEMENT = 'The fridge is being replaced on Friday'
+
+// Refused first, so that a pass also shows the refusal created nothing.
+const balanceBeforeRefusal = await cyclesBalance(agent, principal)
+const refused = await deployer.deploy(board, { answers: [TITLE, 'plenty', ANNOUNCEMENT] })
+const balanceAfterRefusal = await cyclesBalance(agent, principal)
+
+const boardOutput: string[] = []
+const customized = await deployer.deploy(board, {
+  answers: [TITLE, String(CAPACITY), ANNOUNCEMENT],
+  onEvent: (event) => {
+    if (event.type === 'failed') console.log(`    ! ${event.message}`)
+    if (event.type === 'progress') boardOutput.push(event.message)
+  },
+})
+
+/** The board canister's own account of itself, read as anyone may read it. */
+async function showBoard(canisterId: Principal): Promise<{
+  config: { title: string; capacity: number; announcement: [] | [string] }
+  notes: { author: string; text: string }[]
+}> {
+  const Config = IDL.Record({ title: IDL.Text, capacity: IDL.Nat32, announcement: IDL.Opt(IDL.Text) })
+  const Note = IDL.Record({ author: IDL.Text, text: IDL.Text })
+  const actor = Actor.createActor(
+    () => IDL.Service({ show: IDL.Func([], [IDL.Record({ config: Config, notes: IDL.Vec(Note) })], ['query']) }),
+    { agent, canisterId },
+  )
+  return (await actor.show()) as Awaited<ReturnType<typeof showBoard>>
+}
+
+test('asks what the customizations file declares', () => {
+  assertEqual(
+    questions.map((q) => `${q.input.kind}:${q.candidType}`).join(' '),
+    'text:text number:nat32 text:text',
+    'a title, a capacity and an announcement',
+  )
+  assertEqual(questions[0].description, 'What the board is called', 'the description is the file\'s')
+  assertEqual(
+    questions.map((q) => q.name).join(' '),
+    'title capacity announcement',
+    'each question carries its variable\'s name',
+  )
+})
+
+test('refuses an answer that is not what was asked for, before creating anything', () => {
+  assert(/not a number/.test(refused.error ?? ''), `expected the capacity to be refused, got: ${refused.error}`)
+  assertEqual(refused.deployed.length + refused.incomplete.length, 0, 'nothing was created')
+  assertEqual(balanceAfterRefusal, balanceBeforeRefusal, 'and nothing was paid for')
+})
+
+test('installs with the answers substituted into the init arg', async () => {
+  assertEqual(customized.error, undefined, `deployment failed: ${customized.error}`)
+  const { config } = await showBoard(customized.deployed[0].canisterId)
+  assertEqual(config.title, TITLE, 'the title field')
+  assertEqual(config.capacity, CAPACITY, 'the capacity field, as the nat32 it was asked for')
+})
+
+test('sets the answered environment variable', async () => {
+  const { config } = await showBoard(customized.deployed[0].canisterId)
+  assertEqual(config.announcement[0], ANNOUNCEMENT, 'what the canister read from ANNOUNCEMENT')
+})
+
+// Five notes ship with the bundle and the script adds one of its own; how many
+// of the six it seeds, and what the first one says, both come from the answers.
+test('runs a sync step that acts on the customizations', async () => {
+  const { notes } = await showBoard(customized.deployed[0].canisterId)
+  assertEqual(notes.length, CAPACITY, 'seeded up to the customized capacity')
+  assertEqual(notes[0].author, TITLE, 'the first note is signed with the customized title')
+  assertEqual(notes[0].text, ANNOUNCEMENT, 'and carries the customized announcement')
+  assert(
+    boardOutput.some((line) => line.includes(`seeded ${CAPACITY} of 6 notes`)),
+    `the script should have reported what it seeded, got: ${boardOutput.join(' | ')}`,
+  )
 })
 
 function gatewayUrl(canisterId: Principal): string {

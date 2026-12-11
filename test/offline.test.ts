@@ -13,6 +13,7 @@ import {
   ArchiveError,
   BundleError,
   Bundle,
+  createDeployer,
   IntegrityError,
   isBundle,
   loadBundle,
@@ -20,6 +21,7 @@ import {
   formatBytes,
   sha256Hex,
 } from '../src/lib'
+import type { HttpAgent } from '@icp-sdk/core/agent'
 import { Principal } from '@icp-sdk/core/principal'
 import { planUpgrade, type StatusReading } from '../src/app/plan'
 import { deployRecorded, proposeApplicationName, upgradeRecorded } from '../src/app/recording'
@@ -489,6 +491,109 @@ test('a failed upgrade leaves untouched canisters as they were and created ones 
 })
 
 // ── Disposal ────────────────────────────────────────────────────────────────
+
+group('customization')
+
+// Nothing here touches the network, so the agent is never asked for anything:
+// the environment is named, and the questions come out of the bundle alone.
+const offlineDeployer = createDeployer({ agent: {} as HttpAgent, environment: 'local' })
+
+const CUSTOMIZABLE = `
+canisters:
+- name: app
+  init_args: '(record { title = "As written"; capacity = 3 : nat32; theme = variant { light }; motto = null })'
+  build:
+    steps:
+    - type: pre-built
+      path: canisters/app.wasm
+      sha256: ${wasmDigest}
+`
+
+const CUSTOMIZE = `
+variables:
+- name: title
+  description: Title
+  type: text
+  targets:
+  - canister: app
+    field_path: ".title"
+- name: capacity
+  description: Capacity
+  type: nat32
+  targets:
+  - canister: app
+    field_path: ".capacity"
+- name: theme
+  description: Theme
+  type: "variant { light; dark }"
+  targets:
+  - canister: app
+    field_path: ".theme"
+- name: motto
+  description: Motto
+  type: opt text
+  targets:
+  - canister: app
+    field_path: ".motto"
+- name: announcement
+  description: Announcement
+  targets:
+  - canister: app
+    env: ANNOUNCEMENT
+`
+
+test('a bundle without a customizations file asks nothing', async () => {
+  const loaded = await loadBundle(bundle(MINIMAL))
+  assertEqual(offlineDeployer.questions(loaded).length, 0, 'no questions')
+  assertEqual(offlineDeployer.checkAnswers(loaded, []).length, 0, 'and no answers is no problem')
+})
+
+test('turns the file into questions a form can ask', async () => {
+  const loaded = await loadBundle(bundle(CUSTOMIZABLE, [{ name: 'icp_customize.yaml', content: CUSTOMIZE }]))
+  const questions = offlineDeployer.questions(loaded)
+
+  assertEqual(
+    questions.map((q) => `${q.description}:${q.input.kind}:${q.optional ? 'optional' : 'required'}`).join(' '),
+    'Title:text:required Capacity:number:required Theme:choice:required Motto:text:optional Announcement:text:required',
+    'one question per variable, each with the input its type calls for',
+  )
+  assertEqual(questions[1].candidType, 'nat32', 'the type the answer is read as')
+  assertEqual(questions[0].name, 'title', 'the name the file gives the variable')
+  const theme = questions[2].input
+  assert(theme.kind === 'choice', 'a variant of bare cases is a choice')
+  assertEqual(theme.options.join(','), 'dark,light', 'between its cases')
+})
+
+test('says which answers are not what was asked for', async () => {
+  const loaded = await loadBundle(bundle(CUSTOMIZABLE, [{ name: 'icp_customize.yaml', content: CUSTOMIZE }]))
+
+  assertEqual(
+    offlineDeployer.checkAnswers(loaded, ['Kitchen', '4', 'dark', null, 'Back at 2']).length,
+    0,
+    'answers of the right types, with the optional one left empty',
+  )
+
+  const problems = offlineDeployer.checkAnswers(loaded, ['Kitchen', 'four', null, null, 'x'])
+  assertEqual(problems.map((p) => p.question).join(','), '1,2', 'the two fields to look at again')
+  assert(/not a number/.test(problems[0].message), problems[0].message)
+  assert(/needs a value/.test(problems[1].message), problems[1].message)
+})
+
+test('a customizations file the bundle cannot honour raises ManifestError', async () => {
+  const unknown = `
+variables:
+- name: title
+  description: Title
+  targets:
+  - canister: backend
+    env: TITLE
+`
+  const error = await caught(() =>
+    loadBundle(bundle(CUSTOMIZABLE, [{ name: 'icp_customize.yaml', content: unknown }])),
+  )
+  assert(error instanceof ManifestError, `expected ManifestError, got ${error?.constructor.name}`)
+  assert(/backend/.test(error.message), error.message)
+})
 
 group('disposal')
 

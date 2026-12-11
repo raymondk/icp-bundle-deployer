@@ -34,7 +34,10 @@ icp-canister-interfaces = { git = "https://github.com/raymondk/icp-cli", rev = "
 
 async-trait = "0.1.88"
 camino = "1.1.9"
-candid = "0.10.19"
+candid = "0.10.41"
+# Reads what a form collected as Candid text, for a customization whose type is
+# more than a plain input can ask for.
+candid_parser = "0.4.2"
 console_error_panic_hook = "0.1.7"
 flate2 = { version = "1.1.8", default-features = false, features = ["rust_backend"] }
 futures = "0.3.31"

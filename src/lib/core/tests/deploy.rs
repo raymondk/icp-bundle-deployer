@@ -17,10 +17,11 @@ use candid::{Decode, Encode, Nat, Principal};
 use futures::executor::block_on;
 use ic_management_canister_types::{
     CanisterInstallMode, CanisterStatusResult, CanisterStatusType, DefiniteCanisterSettings,
-    InstallCodeArgs, MemoryMetrics, QueryStats,
+    InstallCodeArgs, MemoryMetrics, QueryStats, UpdateSettingsArgs,
 };
 use icp_bundle_deployer_core::{
     bundle::load_bundle,
+    customize,
     deploy::{DEFAULT_CYCLES, Existing, Options, Runtime, deploy},
     events::{Action, DeployEvent, DeployResult},
 };
@@ -77,13 +78,34 @@ impl Network {
             .collect()
     }
 
-    fn install_mode(&self) -> CanisterInstallMode {
+    fn install(&self) -> InstallCodeArgs {
         let calls = self.calls.lock().unwrap();
         let (_, arg) = calls
             .iter()
             .find(|(method, _)| method == "install_code")
             .expect("the deployment should have installed the canister");
-        Decode!(arg, InstallCodeArgs).unwrap().mode
+        Decode!(arg, InstallCodeArgs).unwrap()
+    }
+
+    fn install_mode(&self) -> CanisterInstallMode {
+        self.install().mode
+    }
+
+    /// The environment variables the deployment last set on the canister.
+    fn environment_variables(&self) -> BTreeMap<String, String> {
+        let calls = self.calls.lock().unwrap();
+        let (_, arg) = calls
+            .iter()
+            .rfind(|(method, _)| method == "update_settings")
+            .expect("the deployment should have applied the canister's settings");
+        Decode!(arg, UpdateSettingsArgs)
+            .unwrap()
+            .settings
+            .environment_variables
+            .unwrap_or_default()
+            .into_iter()
+            .map(|variable| (variable.name, variable.value))
+            .collect()
     }
 
     fn status(&self) -> CanisterStatusResult {
@@ -218,8 +240,25 @@ fn bundle() -> Vec<u8> {
 /// Deploys the bundle to `network` with `app` already in the id store, and
 /// returns the result with every event the run reported.
 fn deploy_existing(network: Arc<Network>) -> (DeployResult, Vec<DeployEvent>) {
+    deploy_existing_bundle(network, &bundle(), None)
+}
+
+/// The same for any bundle with a canister `app`, deployed with `answers` to
+/// the questions it asks when there are any.
+fn deploy_existing_bundle(
+    network: Arc<Network>,
+    bundle: &[u8],
+    answers: Option<&[Option<String>]>,
+) -> (DeployResult, Vec<DeployEvent>) {
     let installed = network.module_hash.is_some();
-    let bundle = block_on(load_bundle(&bundle())).expect("the bundle is well-formed");
+    let bundle = block_on(load_bundle(bundle)).expect("the bundle is well-formed");
+    let customizations = match answers {
+        None => Default::default(),
+        Some(answers) => {
+            customize::resolve(bundle.customize.as_ref(), &bundle.project, "local", answers)
+                .expect("the answers are what was asked for")
+        }
+    };
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::new({
         let events = Arc::clone(&events);
@@ -245,6 +284,7 @@ fn deploy_existing(network: Arc<Network>) -> (DeployResult, Vec<DeployEvent>) {
                     installed,
                 },
             )]),
+            customizations,
             network: NetworkUrls {
                 api_url: "http://127.0.0.1:8000/".parse().unwrap(),
                 http_gateway_url: None,
@@ -340,5 +380,96 @@ fn an_empty_canister_in_the_id_store_is_installed() {
             action: Action::Install,
         }),
         "{events:?}"
+    );
+}
+
+/// A bundle whose one canister is installed with an init arg and an environment
+/// variable, both of which its customizations file asks about.
+fn customizable_bundle() -> Vec<u8> {
+    let manifest = formatdoc! {r#"
+        canisters:
+        - name: app
+          init_args: '(record {{ title = "As written"; capacity = 3 : nat32 }})'
+          settings:
+            environment_variables:
+              ANNOUNCEMENT: as written
+              KEPT: as written
+          build:
+            steps:
+            - type: pre-built
+              path: canisters/app.wasm
+              sha256: {}
+    "#, icp_bundle_deployer_core::bundle::sha256_hex(WASM)};
+    let customize = indoc::indoc! {r#"
+        variables:
+        - name: title
+          description: Title
+          type: text
+          targets:
+          - canister: app
+            field_path: ".title"
+        - name: announcement
+          description: Announcement
+          targets:
+          - canister: app
+            env: ANNOUNCEMENT
+    "#};
+    tar(vec![
+        file("icp.yaml", manifest),
+        file("icp_customize.yaml", customize),
+        file("canisters/app.wasm", WASM),
+    ])
+}
+
+/// The canister's init argument, as the tests' bundle declares its type.
+#[derive(candid::CandidType, candid::Deserialize, Debug, PartialEq)]
+struct Init {
+    title: String,
+    capacity: u32,
+}
+
+/// Answers reach the network the two ways the file says they should: the init
+/// arg the canister is installed with carries the answered field and keeps the
+/// one nothing asked about, and the answered variable is laid over the
+/// manifest's own, which keep the values nothing asked about.
+#[test]
+fn answers_are_installed_and_set_on_the_canister() {
+    let network = Network::new(None);
+    let answers = [Some("Customized".to_owned()), Some("Back at 2".to_owned())];
+    let (result, _) =
+        deploy_existing_bundle(Arc::clone(&network), &customizable_bundle(), Some(&answers));
+
+    assert_eq!(result.error, None, "{result:?}");
+    assert_eq!(
+        Decode!(&network.install().arg, Init).unwrap(),
+        Init {
+            title: "Customized".to_owned(),
+            capacity: 3,
+        }
+    );
+
+    let variables = network.environment_variables();
+    assert_eq!(variables["ANNOUNCEMENT"], "Back at 2");
+    assert_eq!(variables["KEPT"], "as written");
+}
+
+/// A bundle that asks questions still deploys when none are answered — with
+/// what its manifest wrote, as `icp deploy` does without `--customize`.
+#[test]
+fn a_customizable_bundle_deploys_as_written_when_nothing_is_answered() {
+    let network = Network::new(None);
+    let (result, _) = deploy_existing_bundle(Arc::clone(&network), &customizable_bundle(), None);
+
+    assert_eq!(result.error, None, "{result:?}");
+    assert_eq!(
+        Decode!(&network.install().arg, Init).unwrap(),
+        Init {
+            title: "As written".to_owned(),
+            capacity: 3,
+        }
+    );
+    assert_eq!(
+        network.environment_variables()["ANNOUNCEMENT"],
+        "as written"
     );
 }

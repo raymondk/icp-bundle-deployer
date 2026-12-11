@@ -14,7 +14,17 @@ import type { DeployEvent, DeployResult } from './events'
 import { createHost } from './host'
 import { isMainnetRootKey } from './ic/root-key'
 import { initialize } from './init'
-import { deployBundle } from './wasm/deployer'
+import { deployBundle, type CustomizeProblem, type CustomizeQuestion } from './wasm/deployer'
+
+export type { CustomizeInput, CustomizeProblem, CustomizeQuestion } from './wasm/deployer'
+
+/**
+ * The answer to one {@link CustomizeQuestion}, as it was typed: plain text for a
+ * `text` question, digits for a `number`, `true` or `false` for a `bool`, the
+ * textual form for a `principal`, the chosen case for a `choice`, and a Candid
+ * value for a `candid` one. `null` leaves an optional question unanswered.
+ */
+export type CustomizeAnswer = string | null
 
 /** What each created canister is funded with — the default `icp deploy` uses. */
 export const DEFAULT_CREATION_CYCLES = 2_000_000_000_000n
@@ -66,6 +76,16 @@ export interface DeployOptions {
    * every other canister is created beside it. Omitted, everything is created.
    */
   existing?: Record<string, ExistingCanister>
+  /**
+   * The answers to the bundle's {@link Deployer.questions | questions}, one per
+   * question and in their order. Each goes where the bundle's
+   * `icp_customize.yaml` says: into a field of a canister's init args, or into
+   * one of its environment variables. Answers that cannot be read as what was
+   * asked for fail the deployment before anything is created. Omitted, the
+   * bundle deploys with its manifest's values as written — what `icp deploy`
+   * does without `--customize`.
+   */
+  answers?: CustomizeAnswer[]
   /** Progress as it happens: phases, creation, installs, plugin output. */
   onEvent?: (event: DeployEvent) => void
 }
@@ -77,6 +97,20 @@ export interface Deployer {
    * or the same sources directly.
    */
   load(source: BundleSource): Promise<Bundle>
+  /**
+   * What a loaded bundle asks of whoever deploys it, from its
+   * `icp_customize.yaml`: one question per variable, in the file's order, each
+   * saying what kind of input can ask for it. Empty for a bundle that asks
+   * nothing. The questions are those of this deployer's environment — a variable
+   * none of whose targets is in the environment is not asked.
+   */
+  questions(bundle: Bundle): CustomizeQuestion[]
+  /**
+   * Why a set of answers cannot be deployed with — empty when it can. The same
+   * reading `deploy` gives them, for a form to mark its fields with before
+   * anything is deployed.
+   */
+  checkAnswers(bundle: Bundle, answers: CustomizeAnswer[]): CustomizeProblem[]
   deploy(source: BundleSource, options?: DeployOptions): Promise<DeployResult>
 }
 
@@ -89,7 +123,12 @@ export function createDeployer({
   return {
     load: (source) => loadBundle(source),
 
-    async deploy(source, { subnet, existing = {}, onEvent = () => {} } = {}) {
+    questions: (bundle) => Bundle.core(bundle).questions(environment ?? environmentOf(agent)),
+
+    checkAnswers: (bundle, answers) =>
+      Bundle.core(bundle).checkAnswers(environment ?? environmentOf(agent), answers),
+
+    async deploy(source, { subnet, existing = {}, answers, onEvent = () => {} } = {}) {
       const bundle = await loadBundle(source)
       // A bundle the caller passed in stays theirs to dispose of. One loaded here
       // has no other owner, and holds the whole uncompressed archive.
@@ -113,6 +152,7 @@ export function createDeployer({
               { canisterId: toPrincipal(canister.canisterId).toText(), installed: canister.installed },
             ]),
           ),
+          answers,
           (event: RawEvent) => onEvent(enrich(event)),
         )
 
